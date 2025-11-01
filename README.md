@@ -38,6 +38,11 @@ The app will be available at http://localhost:5174/
     - "use viridis color scheme"
   - Command parsing with confidence scores
   - Quick command suggestions
+  - **Voice Control** (NEW!)
+    - Speech-to-text for voice commands
+    - Text-to-speech for AI responses
+    - Browser-native Web Speech API (no external dependencies)
+    - Enterprise-friendly, privacy-focused
 
 - **State Management**
   - Undo/Redo functionality (Cmd/Ctrl+Z)
@@ -56,10 +61,16 @@ src/
 ├── components/
 │   ├── VegaConfigWidget.tsx    # Main widget component
 │   ├── ChartPreview.tsx         # Vega-Embed wrapper
+│   ├── VoiceControl.tsx         # Voice input/output component
 │   └── panels/
 │       ├── MarkPanel.tsx        # Mark type selection
 │       ├── EncodingsPanel.tsx   # Encoding configuration
 │       └── AIPanel.tsx          # Natural language interface
+├── hooks/
+│   └── useVoiceAssistant.ts    # Voice control hook (TTS/STT)
+├── services/
+│   ├── ttsService.ts            # Text-to-Speech service
+│   └── sttService.ts            # Speech-to-Text service
 ├── store/
 │   └── widgetStore.ts           # Zustand state management
 ├── types/
@@ -125,6 +136,32 @@ The AI Assistant supports various natural language commands:
 
 **Styling**
 - "set title to 'Q1 Sales'"
+
+### Voice Control
+
+Enable voice control in the AI Panel to use speech commands:
+
+1. **Enable Voice**: Check the "Voice Control" checkbox in the AI Panel
+2. **Voice Input**: Click the **blue microphone button** (turns red when listening)
+3. **Speak Command**: Say your command (e.g., "change to line chart")
+4. **Auto-Submit**: Command automatically submits when you stop speaking!
+5. **Voice Feedback**: Click "Speak Response" to hear AI responses read aloud
+
+**Visual Indicators:**
+- 🔵 Blue microphone = Ready to listen
+- 🔴 Red pulsing microphone = Listening now
+- Real-time transcript shown as you speak
+
+**Browser Support:**
+- Chrome/Edge: Full support for STT and TTS
+- Safari: Full support for STT and TTS
+- Firefox: Limited support (check compatibility)
+
+**Privacy & Security:**
+- Uses browser-native Web Speech API (no external services)
+- No audio data sent to third-party servers
+- All processing happens locally in your browser
+- Enterprise-friendly with zero external dependencies
 
 ## 🏗️ Architecture
 

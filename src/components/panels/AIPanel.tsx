@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { useWidgetStore } from '@/store/widgetStore';
 import { parseNLToPlan, applyPlan } from '@/utils/nlPlanner';
 import { parseNLWithAI, editSpecWithAI, type AIProvider } from '@/utils/aiService';
+import { VoiceInputField } from '@/components/VoiceInputField';
+import { AIConfigModal } from '@/components/AIConfigModal';
 
 // Storage keys
 // API keys use sessionStorage for security (cleared on browser close)
@@ -24,8 +26,8 @@ export function AIPanel() {
   const captureSnapshot = useWidgetStore((state) => state.captureSnapshot);
 
   const [command, setCommand] = useState('');
-  const [mode, setMode] = useState<'regex' | 'ai'>(() => {
-    return (localStorage.getItem(STORAGE_KEYS.AI_MODE) as 'regex' | 'ai') || 'regex';
+  const [aiEnabled, setAIEnabled] = useState(() => {
+    return localStorage.getItem(STORAGE_KEYS.AI_MODE) === 'ai';
   });
   const [provider, setProvider] = useState<AIProvider>(() => {
     return (localStorage.getItem(STORAGE_KEYS.AI_PROVIDER) as AIProvider) || 'openrouter';
@@ -42,11 +44,16 @@ export function AIPanel() {
   const [hasAcknowledgedPrivacy, setHasAcknowledgedPrivacy] = useState(() =>
     localStorage.getItem('ai_privacy_acknowledged') === 'true'
   );
+  const [lastResponse, setLastResponse] = useState<string>('');
+  const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+
+  // Compute mode based on aiEnabled and apiKey
+  const mode = aiEnabled && apiKey.trim() ? 'ai' : 'regex';
 
   // Persist settings to localStorage
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.AI_MODE, mode);
-  }, [mode]);
+    localStorage.setItem(STORAGE_KEYS.AI_MODE, aiEnabled ? 'ai' : 'regex');
+  }, [aiEnabled]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.AI_PROVIDER, provider);
@@ -81,15 +88,22 @@ export function AIPanel() {
     }
   }, [isCustomSpec, mode]);
 
-  const handleClearApiKey = () => {
-    if (window.confirm('Clear saved API key from browser storage?')) {
-      setApiKey('');
-      sessionStorage.removeItem(STORAGE_KEYS.AI_API_KEY);
-    }
+  const handleSaveConfig = (config: { provider: AIProvider; apiKey: string; model: string; aiEnabled: boolean }) => {
+    setProvider(config.provider);
+    setApiKey(config.apiKey);
+    setModel(config.model);
+    setAIEnabled(config.aiEnabled);
   };
 
-  const handleApplyCommand = async () => {
-    if (!command.trim()) return;
+  const handleApplyCommand = async (voiceTranscript?: string) => {
+    // Use voice transcript if provided, otherwise use command state
+    const commandText = voiceTranscript || command;
+    console.log('[AIPanel] handleApplyCommand called with:', { voiceTranscript, command, commandText });
+
+    if (!commandText.trim()) {
+      console.log('[AIPanel] Command is empty, returning');
+      return;
+    }
 
     // Privacy notice for AI features
     if (mode === 'ai' && !hasAcknowledgedPrivacy) {
@@ -118,7 +132,7 @@ export function AIPanel() {
         }
 
         setIsLoading(true);
-        const result = await editSpecWithAI(command, vegaSpec, dataFields, {
+        const result = await editSpecWithAI(commandText, vegaSpec, dataFields, {
           provider,
           apiKey,
           model: model || undefined,
@@ -126,16 +140,18 @@ export function AIPanel() {
         setIsLoading(false);
 
         if (result.success && result.spec) {
-          captureSnapshot(`AI: ${command}`);
+          captureSnapshot(`AI: ${commandText}`);
           setSpec(result.spec, {});
           setLastPlan({
-            intentText: command,
+            intentText: commandText,
             confidence: 0.9,
             operations: [{ op: 'direct_spec_edit' as any, description: 'Modified spec directly with AI' }],
           });
+          setLastResponse('Chart updated successfully with AI!');
           setCommand('');
         } else {
           setError(result.error || 'Failed to edit spec');
+          setLastResponse('');
         }
         return;
       }
@@ -155,7 +171,7 @@ export function AIPanel() {
 
       if (mode === 'regex') {
         // Use regex-based parsing
-        plan = parseNLToPlan(command, fieldNames, builderState);
+        plan = parseNLToPlan(commandText, fieldNames, builderState);
       } else {
         // Use GenAI for simple specs
         if (!apiKey.trim()) {
@@ -164,7 +180,7 @@ export function AIPanel() {
         }
 
         setIsLoading(true);
-        plan = await parseNLWithAI(command, fieldNames, builderState, dataFields, {
+        plan = await parseNLWithAI(commandText, fieldNames, builderState, dataFields, {
           provider,
           apiKey,
           model: model || undefined,
@@ -174,21 +190,16 @@ export function AIPanel() {
 
       const nextState = applyPlan(builderState, plan, dataFields);
 
-      captureSnapshot(`AI: ${command}`);
+      captureSnapshot(`AI: ${commandText}`);
       setLastPlan(plan);
       setBuilderState(nextState);
+      setLastResponse(`Applied command: ${commandText}`);
       setCommand('');
     } catch (err) {
       setIsLoading(false);
       setError(err instanceof Error ? err.message : 'Failed to process command');
+      setLastResponse('');
       console.error('AI command error:', err);
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleApplyCommand();
     }
   };
 
@@ -224,180 +235,42 @@ export function AIPanel() {
       )}
 
       <div>
-        <h3 className="text-sm font-semibold mb-2">Natural Language Commands</h3>
-
-        {/* Mode selector */}
-        <div className="mb-3 flex gap-2">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h3 className="text-sm font-semibold">Natural Language Commands</h3>
+            <p className="text-xs text-gray-500">
+              {mode === 'ai' ? (
+                <span className="text-green-600">✓ GenAI Mode Active</span>
+              ) : (
+                <span>Regex Mode (Free)</span>
+              )}
+            </p>
+          </div>
           <button
-            onClick={() => setMode('regex')}
-            disabled={isCustomSpec}
-            className={`px-3 py-1.5 text-xs font-medium rounded ${
-              mode === 'regex'
-                ? 'bg-blue-600 text-white'
-                : isCustomSpec
-                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-            }`}
-            title={isCustomSpec ? 'Regex mode disabled for custom specs - use GenAI mode' : 'Use pattern matching (works offline)'}
+            onClick={() => setIsConfigModalOpen(true)}
+            className="flex items-center gap-1 px-3 py-1.5 text-xs text-gray-700 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 rounded border border-gray-300"
+            title="Configure AI settings"
           >
-            Regex (Free) {isCustomSpec && '🔒'}
-          </button>
-          <button
-            onClick={() => setMode('ai')}
-            className={`px-3 py-1.5 text-xs font-medium rounded ${
-              mode === 'ai'
-                ? 'bg-blue-600 text-white'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-            }`}
-            title="Use AI for better natural language understanding"
-          >
-            GenAI (Requires API Key) {isCustomSpec && '✨'}
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            AI Settings
           </button>
         </div>
 
-        {/* AI configuration */}
-        {mode === 'ai' && (
-          <div className="mb-3 p-3 bg-gray-50 border border-gray-200 rounded space-y-2">
-            <div>
-              <label className="block text-xs font-medium mb-1">Provider</label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  onClick={() => setProvider('openrouter')}
-                  className={`px-2 py-1 text-xs rounded ${
-                    provider === 'openrouter'
-                      ? 'bg-green-600 text-white'
-                      : 'bg-white border border-gray-300 hover:bg-gray-50'
-                  }`}
-                >
-                  OpenRouter
-                </button>
-                <button
-                  onClick={() => setProvider('openai')}
-                  className={`px-2 py-1 text-xs rounded ${
-                    provider === 'openai'
-                      ? 'bg-green-600 text-white'
-                      : 'bg-white border border-gray-300 hover:bg-gray-50'
-                  }`}
-                >
-                  OpenAI
-                </button>
-                <button
-                  onClick={() => setProvider('anthropic')}
-                  className={`px-2 py-1 text-xs rounded ${
-                    provider === 'anthropic'
-                      ? 'bg-green-600 text-white'
-                      : 'bg-white border border-gray-300 hover:bg-gray-50'
-                  }`}
-                >
-                  Anthropic
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium mb-1">
-                API Key {apiKey && <span className="text-green-600">✓ Saved</span>}
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={
-                    provider === 'openrouter'
-                      ? 'sk-or-...'
-                      : provider === 'openai'
-                      ? 'sk-...'
-                      : 'sk-ant-...'
-                  }
-                  className="flex-1 px-2 py-1 text-xs border border-gray-300 rounded"
-                />
-                {apiKey && (
-                  <button
-                    onClick={handleClearApiKey}
-                    className="px-2 py-1 text-xs bg-red-100 text-red-700 border border-red-300 rounded hover:bg-red-200"
-                    title="Clear saved API key"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center justify-between mt-1">
-                {provider === 'openrouter' && (
-                  <a
-                    href="https://openrouter.ai/keys"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs text-blue-600 hover:text-blue-700 underline"
-                  >
-                    Get OpenRouter API key
-                  </a>
-                )}
-                {apiKey && (
-                  <span className="text-xs text-gray-500">
-                    🔒 Saved for this session only
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium mb-1">
-                Model {provider === 'openrouter' && '(recommended: anthropic/claude-3.5-sonnet)'}
-              </label>
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder={
-                  provider === 'openrouter'
-                    ? 'anthropic/claude-3.5-sonnet (default)'
-                    : provider === 'openai'
-                    ? 'gpt-4 (default)'
-                    : 'claude-3-5-sonnet-20241022 (default)'
-                }
-                className="w-full px-2 py-1 text-xs border border-gray-300 rounded"
-              />
-              {provider === 'openrouter' && (
-                <a
-                  href="https://openrouter.ai/models"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-blue-600 hover:text-blue-700 underline"
-                >
-                  Browse available models
-                </a>
-              )}
-            </div>
-          </div>
-        )}
-
-        <p className="text-xs text-gray-600 mb-3">
-          {mode === 'regex'
-            ? 'Using regex patterns. Works offline but limited vocabulary.'
-            : 'Using AI for better natural language understanding. Requires API key.'}
-        </p>
-
-        <textarea
+        <VoiceInputField
           value={command}
-          onChange={(e) => setCommand(e.target.value)}
-          onKeyDown={handleKeyDown}
+          onChange={setCommand}
+          onSubmit={handleApplyCommand}
           placeholder={
             mode === 'regex'
               ? 'e.g., "change to line chart", "color by Region", "top 10 by Sales"'
               : 'e.g., "Show me a scatter plot of Sales vs Profit colored by Region with a logarithmic y-axis"'
           }
-          className="w-full px-3 py-2 border border-gray-300 rounded text-sm resize-none"
-          rows={3}
+          disabled={isLoading}
+          isLoading={isLoading}
         />
-
-        <button
-          onClick={handleApplyCommand}
-          disabled={!command.trim() || isLoading}
-          className="mt-2 px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
-        >
-          {isLoading ? 'Processing...' : 'Apply Command'}
-        </button>
 
         {error && (
           <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded text-xs text-red-700">
@@ -455,6 +328,17 @@ export function AIPanel() {
           ))}
         </div>
       </div>
+
+      {/* AI Configuration Modal */}
+      <AIConfigModal
+        isOpen={isConfigModalOpen}
+        onClose={() => setIsConfigModalOpen(false)}
+        provider={provider}
+        apiKey={apiKey}
+        model={model}
+        aiEnabled={aiEnabled}
+        onSave={handleSaveConfig}
+      />
     </div>
   );
 }
