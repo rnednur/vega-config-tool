@@ -41,8 +41,11 @@ The app will be available at http://localhost:5174/
   - **Voice Control** (NEW!)
     - Speech-to-text for voice commands
     - Text-to-speech for AI responses
-    - Browser-native Web Speech API (no external dependencies)
-    - Enterprise-friendly, privacy-focused
+    - Two modes:
+      - **Web Speech API** (browser-native, no setup required)
+      - **Google Cloud Speech** (enterprise-grade, requires setup)
+    - Enterprise-friendly, flexible deployment
+    - See [Voice Features Documentation](VOICE_FEATURES.md) and [Google Cloud Setup Guide](GOOGLE_CLOUD_SETUP.md)
 
 - **State Management**
   - Undo/Redo functionality (Cmd/Ctrl+Z)
